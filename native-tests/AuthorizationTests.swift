@@ -277,6 +277,22 @@ struct AuthorizationTests {
         }
         require(pruned.count == 2, "menu bars must still be pruned")
 
+        let recents = AXSurface(pid: 30, process: "Phone", bundleID: "com.apple.mobilephone", nodes: [
+            node(role: "AXStaticText", value: "\u{202A}Avery Quinn\u{202C}, FaceTime Audio"),
+            node(role: "AXStaticText", value: "3:48\u{202F}pm"),
+            node(role: "AXStaticText", value: "FaceTime Audio"),
+        ])
+        require(state(of: recents, target: named).state != .connected, "a Phone Recents row with a time of day must not read as a connected call")
+        let ringCard = surface([namedBannerCard, namedAnswer])
+        require(
+            state(of: AXSnapshot(surfaces: [recents, ringCard]), target: named).state == .ringing,
+            "an open Phone Recents window must not mask an authorized ring"
+        )
+        let inCall = AXSurface(pid: 31, process: "Phone", bundleID: "com.apple.mobilephone", nodes: [
+            node(role: kAXButtonRole as String, description: "communication audio"),
+        ])
+        require(state(of: inCall, target: named).state == .connected, "the Phone in-call surface must still read as connected")
+
         require(identityDigitFixturePasses(), "identity digit fixtures must pass")
         require(faceTimeIncomingFixturePasses(), "incoming banner containment fixtures must pass")
         require(authorityLifecyclePasses(), "call authority lifecycle fixtures must pass")

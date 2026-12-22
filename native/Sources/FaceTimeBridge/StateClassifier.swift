@@ -146,6 +146,14 @@ func authorizedIncomingNodes(on surface: AXSurface, target: TargetIdentity?) -> 
 }
 
 func state(of surface: AXSurface, target: TargetIdentity?) -> StateEvidence {
+    if surface.bundleID == "com.apple.mobilephone" {
+        let inCall = surface.nodes.contains { node in
+            node.role == "AXButton" && node.texts.contains { semanticContains($0, "communication audio") }
+        }
+        return inCall
+            ? StateEvidence(state: .connected, duration: nil, surface: surface, authorized: false)
+            : StateEvidence(state: .unknown, duration: nil, surface: nil, authorized: false)
+    }
     let texts = surface.nodes.flatMap(\.texts)
     let authorized = surfaceAuthorized(surface, target: target)
     let hasFaceTime = texts.contains { semanticContains($0, "FaceTime") }

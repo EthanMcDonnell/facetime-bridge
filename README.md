@@ -16,6 +16,33 @@ It provides:
 
 It does not sign in to iCloud, bypass macOS permissions, or send credentials or audio to a service. Local call recording is off unless explicitly enabled.
 
+## About this fork
+
+This fork of [kingbootoshi/facetime-bridge](https://github.com/kingbootoshi/facetime-bridge) (based on upstream `9022547`) makes auto-answer work on **macOS 26 (Tahoe)**, including from a **background fast-user-switch session**, where the agent runs in its own macOS user while someone else uses the Mac. It was verified on macOS 26.2 on an Intel Mac.
+
+### Changes
+
+| Change | Why |
+|---|---|
+| Optional `FACETIME_BRIDGE_AUTHORIZED_CALLER_CONTACT_NAME` ([ADR-0018](docs/adr/0018-optional-contact-name-identity.md)) | When the authorized caller is saved in the agent's Contacts, macOS 26 banners and Click to Call prompts show the contact name with no digits, so the digits-only matcher never answered. The name must match exactly, alone or followed by a comma; bidi isolates are ignored; longer, suggested or embedded names fail closed. |
+| Per-user process discovery with `sysctl KERN_PROC_UID` | On macOS 26 the ring card is hosted by Phone, `FaceTimeNotificationExtension`, `FaceTimeNotificationViewBridgeService` and `FaceTimeNotificationService`. `NSWorkspace.runningApplications` never lists extension or XPC processes and goes stale inside a launchd job. Discovery now covers the current user's processes only. |
+| Phone surfaces count as connected only via their in-call control | The Phone app stays open after a call, and its Recents rows ("Name, FaceTime Audio  3:48 pm") read as a live call timer. Every later ring was masked by a phantom authorized `connected` state. |
+| Separate call-subtree budget in the Accessibility scan, plus an "Accept" label | Keeps ring cards reachable behind large Notification Center trees (widgets). macOS 26.6 labels the answer button "Accept". |
+| Formatted-number redaction | Snapshots redacted only the compact E.164, so a banner showing "+1 555 010 1001" leaked the number into snapshots and flight dumps. |
+| `--ax-dump` and `--ax-dump-wake` | Unfiltered per-process Accessibility dumps for diagnosing new macOS layouts. `--ax-dump-wake` first tries `AXEnhancedUserInterface` and `AXManualAccessibility`. |
+
+Native tests cover each change. Compile them with `swiftc` as in `tests/native-authorization.test.ts`.
+
+### macOS 26 notes
+
+These are needed for auto-answer on macOS 26. They live outside this repo, in whatever drives the bridge.
+
+- **Full Keyboard Access must be on** in the answering user's System Settings → Accessibility → Keyboard. Without it, the ring card is an empty `FACETIME_NOTIFICATION` group: its contents come from an embedded iOS-style view that Accessibility only exposes with Full Keyboard Access on. Turn it on through Settings; writing the preference with `defaults` doesn't take effect.
+- **Run the helper from a shell parent.** macOS checks Accessibility against the responsible process. When an untrusted app such as a Python service launches the helper, every probe returns `ACCESSIBILITY_NOT_TRUSTED`; a shell LaunchAgent works.
+- **Restart `avconferenced` before answering in a background session.** There, FaceTime's audio engine carries silence after a few minutes. Killing it (as the session's user, no root) when the authorized ring is detected, waiting a second, then answering gives working audio both ways without dropping the ring.
+- **FaceTime uses the Mac-wide default audio devices.** The Phone app's Audio menu changes the defaults for every user, so switch the defaults to BlackHole only for the call and restore them afterwards.
+- **Sign the helper with a stable certificate** (for example `codesign --sign "Apple Development" --identifier facetime-bridge-ax`), and install rebuilds as a fresh file rather than overwriting in place. The Accessibility grant then survives rebuilds.
+
 ## Requirements
 
 - macOS with FaceTime Audio available

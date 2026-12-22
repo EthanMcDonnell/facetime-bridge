@@ -195,6 +195,35 @@ struct AuthorizationTests {
             "a contact name call prompt must not authorize without a configured name"
         )
 
+        let extensionPath = "/System/Library/ExtensionKit/Extensions/FaceTimeNotificationExtension.appex/Contents/MacOS/FaceTimeNotificationExtension"
+        let viewBridgePath = "/System/Library/PrivateFrameworks/FaceTimeNotificationViewBridge.framework/Versions/A/XPCServices/FaceTimeNotificationViewBridgeService.xpc/Contents/MacOS/FaceTimeNotificationViewBridgeService"
+        let notificationServicePath = "/System/Library/PrivateFrameworks/FaceTimeNotification.framework/Versions/A/XPCServices/FaceTimeNotificationService.xpc/Contents/MacOS/FaceTimeNotificationService"
+        let records = [
+            ProcessRecord(pid: 10, uid: 502, executablePath: extensionPath),
+            ProcessRecord(pid: 11, uid: 502, executablePath: viewBridgePath),
+            ProcessRecord(pid: 12, uid: 502, executablePath: notificationServicePath),
+            ProcessRecord(pid: 13, uid: 501, executablePath: extensionPath),
+            ProcessRecord(pid: 14, uid: 502, executablePath: "/usr/bin/unrelated"),
+            ProcessRecord(pid: 15, uid: 502, executablePath: "/Applications/Renamed.app/Contents/MacOS/Renamed"),
+            ProcessRecord(pid: 10, uid: 502, executablePath: extensionPath),
+            ProcessRecord(pid: 0, uid: 502, executablePath: extensionPath),
+        ]
+        let discovered = callSurfaceProcesses(records, currentUID: 502) { record in
+            record.pid == 15 ? "com.apple.FaceTime" : ""
+        }
+        require(discovered.map(\.pid) == [10, 11, 12, 15], "discovery must include the macOS 26 call banner hosts and known bundles for this user only, once each")
+        require(discovered.first?.name == "FaceTimeNotificationExtension", "discovery must name a process by its executable")
+        require(discovered.last?.bundleID == "com.apple.FaceTime", "discovery must carry the resolved bundle identifier")
+
+        require(
+            redactIdentity("FaceTime, +1 (555) 010-1001, Missed FaceTime Audio Call", target: named)
+                == "FaceTime, <authorized-e164>, Missed FaceTime Audio Call",
+            "a formatted authorized number must be redacted"
+        )
+        require(redactIdentity("Avery Quinn, FaceTime Audio", target: named) == "<authorized-contact-name>, FaceTime Audio", "the configured contact name must be redacted")
+        require(redactIdentity("+1 (555) 010-1002, FaceTime Audio", target: named) == "+1 (555) 010-1002, FaceTime Audio", "a different number must be left intact")
+        require(redactIdentity("+15550101001 and 15550101001", target: target) == "<authorized-e164> and <authorized-e164>", "compact authorized numbers must be redacted")
+
         require(identityDigitFixturePasses(), "identity digit fixtures must pass")
         require(faceTimeIncomingFixturePasses(), "incoming banner containment fixtures must pass")
         require(authorityLifecyclePasses(), "call authority lifecycle fixtures must pass")

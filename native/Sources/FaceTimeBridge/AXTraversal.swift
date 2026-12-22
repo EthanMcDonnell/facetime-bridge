@@ -16,6 +16,8 @@ let knownProcessNames: Set<String> = [
     "CoreServicesUIAgent",
     "UIKitSystem",
     "FaceTimeNotificationViewBridge",
+    "FaceTimeNotificationViewBridgeService",
+    "FaceTimeNotificationService",
     "FaceTimeNotificationExtension",
     "NotificationCenter",
     "Notification Center",
@@ -70,19 +72,72 @@ private func readNode(_ element: AXUIElement, parentIndex: Int?) -> AXNode {
     )
 }
 
-private func discoverApplications() -> [NSRunningApplication] {
+struct ProcessRecord {
+    let pid: pid_t
+    let uid: uid_t
+    let executablePath: String
+}
+
+struct CallSurfaceProcess {
+    let pid: pid_t
+    let name: String
+    let bundleID: String
+}
+
+func callSurfaceProcesses(
+    _ records: [ProcessRecord],
+    currentUID: uid_t,
+    bundleID: (ProcessRecord) -> String
+) -> [CallSurfaceProcess] {
     var seen = Set<pid_t>()
-    return NSWorkspace.shared.runningApplications.filter { application in
-        let bundleID = application.bundleIdentifier ?? ""
-        let name = application.localizedName ?? ""
-        let known = knownBundleIDs.contains(bundleID) || knownProcessNames.contains(name)
-        return known && seen.insert(application.processIdentifier).inserted
+    return records.compactMap { record in
+        guard record.pid > 0, record.uid == currentUID, !seen.contains(record.pid) else { return nil }
+        let name = (record.executablePath as NSString).lastPathComponent
+        let identifier = bundleID(record)
+        guard knownProcessNames.contains(name) || knownBundleIDs.contains(identifier) else { return nil }
+        seen.insert(record.pid)
+        return CallSurfaceProcess(pid: record.pid, name: name, bundleID: identifier)
+    }
+}
+
+private func userProcessRecords(uid: uid_t) -> [ProcessRecord] {
+    var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_UID, Int32(bitPattern: uid)]
+    var size = 0
+    guard sysctl(&mib, u_int(mib.count), nil, &size, nil, 0) == 0, size > 0 else { return [] }
+    size += 64 * MemoryLayout<kinfo_proc>.stride
+    var buffer = [kinfo_proc](repeating: kinfo_proc(), count: size / MemoryLayout<kinfo_proc>.stride)
+    guard sysctl(&mib, u_int(mib.count), &buffer, &size, nil, 0) == 0 else { return [] }
+    let path = UnsafeMutablePointer<CChar>.allocate(capacity: Int(MAXPATHLEN))
+    defer { path.deallocate() }
+    return buffer.prefix(size / MemoryLayout<kinfo_proc>.stride).compactMap { process in
+        let pid = process.kp_proc.p_pid
+        guard proc_pidpath(pid, path, UInt32(MAXPATHLEN)) > 0 else { return nil }
+        return ProcessRecord(pid: pid, uid: process.kp_eproc.e_ucred.cr_uid, executablePath: String(cString: path))
+    }
+}
+
+private func enclosingBundleIdentifier(_ executablePath: String) -> String {
+    var url = URL(fileURLWithPath: executablePath)
+    for _ in 0..<4 {
+        url.deleteLastPathComponent()
+        if ["app", "appex", "xpc"].contains(url.pathExtension) {
+            return Bundle(url: url)?.bundleIdentifier ?? ""
+        }
+    }
+    return ""
+}
+
+private func discoverApplications() -> [CallSurfaceProcess] {
+    let uid = getuid()
+    return callSurfaceProcesses(userProcessRecords(uid: uid), currentUID: uid) { record in
+        NSRunningApplication(processIdentifier: record.pid)?.bundleIdentifier
+            ?? enclosingBundleIdentifier(record.executablePath)
     }
 }
 
 func scanAccessibility() -> AXSnapshot {
     let surfaces = discoverApplications().map { application -> AXSurface in
-        let root = AXUIElementCreateApplication(application.processIdentifier)
+        let root = AXUIElementCreateApplication(application.pid)
         AXUIElementSetMessagingTimeout(root, messagingTimeout)
         var queue: [(AXUIElement, Int, Int?)] = [(root, 0, nil)]
         var cursor = 0
@@ -99,26 +154,35 @@ func scanAccessibility() -> AXSnapshot {
             }
         }
         return AXSurface(
-            pid: application.processIdentifier,
-            process: application.localizedName ?? "unknown",
-            bundleID: application.bundleIdentifier ?? "",
+            pid: application.pid,
+            process: application.name,
+            bundleID: application.bundleID,
             nodes: nodes
         )
     }
     return AXSnapshot(surfaces: surfaces)
 }
 
+private let phoneLikeExpression = try! NSRegularExpression(pattern: #"\+?\d[\d \u00A0()\-]*\d"#)
+
+func redactIdentity(_ text: String, target: TargetIdentity) -> String {
+    var result = text
+    let matches = phoneLikeExpression.matches(in: text, range: NSRange(text.startIndex..., in: text))
+    for match in matches.reversed() {
+        guard let range = Range(match.range, in: result) else { continue }
+        if result[range].filter(\.isNumber) == target.digits {
+            result.replaceSubrange(range, with: "<authorized-e164>")
+        }
+    }
+    guard let name = target.contactName else { return result }
+    return result.replacingOccurrences(of: name, with: "<authorized-contact-name>")
+}
+
 func sanitizedAccessibilitySnapshot(target: TargetIdentity) -> [[String: Any]] {
     let keywords = ["accept", "answer", "audio", "call", "facetime", "decline", "voicemail", "communication", "<authorized-e164>", "<authorized-contact-name>"]
     return scanAccessibility().surfaces.flatMap { surface in
         surface.nodes.compactMap { node -> [String: Any]? in
-            let redacted = node.texts.map { text in
-                let numberRedacted = text
-                    .replacingOccurrences(of: target.handle, with: "<authorized-e164>")
-                    .replacingOccurrences(of: target.digits, with: "<authorized-e164>")
-                guard let name = target.contactName else { return numberRedacted }
-                return numberRedacted.replacingOccurrences(of: name, with: "<authorized-contact-name>")
-            }
+            let redacted = node.texts.map { redactIdentity($0, target: target) }
             let matchingTexts = redacted.filter { text in
                 keywords.contains { semanticContains(text, $0) }
             }

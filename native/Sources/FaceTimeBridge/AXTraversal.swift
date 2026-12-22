@@ -238,3 +238,39 @@ func sanitizedAccessibilitySnapshot(target: TargetIdentity) -> [[String: Any]] {
         }
     }
 }
+
+private let accessibilityWakeAttributes = ["AXEnhancedUserInterface", "AXManualAccessibility"]
+
+func unfilteredAccessibilityDump(target: TargetIdentity, wake: Bool) -> [[String: Any]] {
+    discoverApplications().map { application -> [String: Any] in
+        let root = AXUIElementCreateApplication(application.pid)
+        AXUIElementSetMessagingTimeout(root, messagingTimeout)
+        var wakeResults: [String: Int] = [:]
+        if wake {
+            for attribute in accessibilityWakeAttributes {
+                wakeResults[attribute] = Int(AXUIElementSetAttributeValue(root, attribute as CFString, kCFBooleanTrue).rawValue)
+            }
+        }
+        let windows = (copyAttribute(root, kAXWindowsAttribute as CFString) as? [AXUIElement])?.count ?? -1
+        let nodes = breadthFirstNodes(root: root, children: children) { element, parentIndex in
+            readNode(element, parentIndex: parentIndex)
+        }
+        let rows: [[String: Any]] = nodes.prefix(300).enumerated().map { index, node in
+            [
+                "i": index,
+                "parent": node.parentIndex ?? -1,
+                "role": node.role,
+                "texts": node.texts.map { redactIdentity($0, target: target) },
+                "actions": node.actions.map { $0.split(separator: "\n").first.map(String.init) ?? $0 },
+            ]
+        }
+        return [
+            "process": application.name,
+            "bundleID": application.bundleID,
+            "wake": wakeResults,
+            "windows": windows,
+            "nodeCount": nodes.count,
+            "nodes": rows,
+        ]
+    }
+}

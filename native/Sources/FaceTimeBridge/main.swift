@@ -82,6 +82,20 @@ if CommandLine.arguments.dropFirst().elementsEqual(["--ax-snapshot"]) {
   exit(0)
 }
 
+if let mode = CommandLine.arguments.dropFirst().first, ["--ax-dump", "--ax-dump-wake"].contains(mode), CommandLine.arguments.count == 2 {
+  guard AXIsProcessTrusted() else {
+    fputs("Accessibility permission is required\n", stderr)
+    exit(1)
+  }
+  let target = try ControlRunner().loadTarget()
+  let data = try JSONSerialization.data(
+    withJSONObject: unfilteredAccessibilityDump(target: target, wake: mode == "--ax-dump-wake"),
+    options: [.sortedKeys]
+  )
+  print(String(decoding: data, as: UTF8.self))
+  exit(0)
+}
+
 if CommandLine.arguments.dropFirst().elementsEqual(["--self-check"]) {
   guard shouldAnswerIncoming(state: "ringing", authorized: true),
         !shouldAnswerIncoming(state: "ringing", authorized: false),
@@ -105,7 +119,7 @@ if arguments.count == 1, let command = ControlCommand(rawValue: arguments[0]) {
   runDirectControl(command)
 }
 if !arguments.isEmpty {
-  fputs("Usage: facetime-bridge [probe|call|answer|hangup|--self-check|--ax-snapshot]\n", stderr)
+  fputs("Usage: facetime-bridge [probe|call|answer|hangup|--self-check|--ax-snapshot|--ax-dump|--ax-dump-wake]\n", stderr)
   exit(2)
 }
 

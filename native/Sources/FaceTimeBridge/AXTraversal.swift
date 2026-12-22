@@ -109,13 +109,15 @@ func scanAccessibility() -> AXSnapshot {
 }
 
 func sanitizedAccessibilitySnapshot(target: TargetIdentity) -> [[String: Any]] {
-    let keywords = ["accept", "answer", "audio", "call", "facetime", "decline", "voicemail", "communication", "<authorized-e164>"]
+    let keywords = ["accept", "answer", "audio", "call", "facetime", "decline", "voicemail", "communication", "<authorized-e164>", "<authorized-contact-name>"]
     return scanAccessibility().surfaces.flatMap { surface in
         surface.nodes.compactMap { node -> [String: Any]? in
             let redacted = node.texts.map { text in
-                text
+                let numberRedacted = text
                     .replacingOccurrences(of: target.handle, with: "<authorized-e164>")
                     .replacingOccurrences(of: target.digits, with: "<authorized-e164>")
+                guard let name = target.contactName else { return numberRedacted }
+                return numberRedacted.replacingOccurrences(of: name, with: "<authorized-contact-name>")
             }
             let matchingTexts = redacted.filter { text in
                 keywords.contains { semanticContains(text, $0) }

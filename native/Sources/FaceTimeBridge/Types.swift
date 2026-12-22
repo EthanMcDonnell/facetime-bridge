@@ -71,21 +71,30 @@ struct ControlResult: Encodable {
 struct TargetIdentity {
     let handle: String
     let digits: String
+    let contactName: String?
 
-    init(handle: String) throws {
+    init(handle: String, contactName: String? = nil) throws {
         let trimmedHandle = handle.trimmingCharacters(in: .whitespacesAndNewlines)
         let e164 = handle.range(of: #"^\+[1-9][0-9]{7,14}$"#, options: .regularExpression) != nil
         guard handle == trimmedHandle, e164 else {
             throw ArgumentError.invalidTarget
         }
+        if let contactName {
+            let valid = contactName.range(of: #"^\p{L}[\p{L}.'-]*( [\p{L}.'-]+)*$"#, options: .regularExpression) != nil
+            guard valid, contactName.count <= 64 else {
+                throw ArgumentError.invalidContactName
+            }
+        }
         self.handle = handle
         digits = String(handle.dropFirst())
+        self.contactName = contactName
     }
 }
 
 enum ArgumentError: Error {
     case invalidArguments
     case invalidTarget
+    case invalidContactName
 }
 
 struct AXNode {

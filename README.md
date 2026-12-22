@@ -89,6 +89,18 @@ FACETIME_BRIDGE_AUTHORIZED_CALLER_E164='+15550101001' facetime-bridge doctor
 FACETIME_BRIDGE_AUTHORIZED_CALLER_E164='+15550101001' facetime-bridge probe
 ```
 
+### Optional contact name
+
+If the authorized caller is saved in the bridge user's Contacts, macOS shows their contact name instead of digits on call banners and Click to Call prompts. To authorize that rendering, also set:
+
+```text
+FACETIME_BRIDGE_AUTHORIZED_CALLER_CONTACT_NAME
+```
+
+It must exactly match the contact's displayed name: letters, `.`, `'`, `-`, and single spaces, at most 64 characters. Card text authorizes only when it is exactly that name, alone or followed by a comma, as in `Avery Quinn, FaceTime Audio`. Case changes, longer names, suggested names, and names inside other text fail closed.
+
+The name is resolved by macOS from the verified caller handle through the local Contacts store, so it is only as trustworthy as write access to that store. Set it only when nothing running as the bridge user can edit Contacts, and keep exactly one contact with that name. See [ADR-0018](docs/adr/0018-optional-contact-name-identity.md).
+
 A private deployment may map a vault key with this exact name into the process through `sv run`. This public repository does not install, import, or invoke `sv`; it only reads the injected variable. The bridge never persists the caller number.
 
 ## CLI
@@ -116,7 +128,7 @@ The Bun CLI delegates each control command to `~/.local/bin/facetime-bridge-ax`.
 ### Security behavior
 
 - `call` opens only the authorized E.164 number. It presses only one Notification Center action whose action-owning card contains the exact full E.164 or its full digit-normalized form and `Click to Call`.
-- `answer` presses only one incoming action whose action-owning card contains that same exact identity. Contact labels, email addresses, and national-number suffixes never authorize.
+- `answer` presses only one incoming action whose action-owning card contains that same exact identity. Email addresses and national-number suffixes never authorize; contact labels authorize only when they exactly match the optional configured contact name.
 - Multiple exact action matches fail with `AMBIGUOUS_ACTION`.
 - `hangup` requires a live call authority: a pid-bound in-process token granted only by an identity-verified `answer` or `call` press. It gracefully terminates only that bound Phone process (macOS exposes no reachable semantic hangup control once the call banner disappears) and refuses with `NO_AUTHORIZED_CALL` otherwise.
 - No command uses coordinate clicks.

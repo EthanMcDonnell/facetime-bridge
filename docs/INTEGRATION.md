@@ -70,7 +70,9 @@ The daemon listens on a Unix socket: `~/.facetime-bridge/bridge.sock`
 
 The daemon only acts on calls matching one configured E.164 identity,
 injected as `FACETIME_BRIDGE_AUTHORIZED_CALLER_E164` at daemon start
-(recommended: from a secrets runner, never a file). Unconfigured, ambiguous,
+(recommended: from a secrets runner, never a file), optionally with
+`FACETIME_BRIDGE_AUTHORIZED_CALLER_CONTACT_NAME` when macOS renders the
+caller as a saved contact (ADR-0018). Unconfigured, ambiguous,
 or mismatched callers are refused with a named `error_code`
 (`CALLER_NOT_AUTHORIZED`, `AMBIGUOUS_ACTION`, `NO_AUTHORIZED_CALL`, ...).
 Your adapter should surface these codes verbatim, never retry around them.

@@ -13,10 +13,12 @@ struct ControlEvidence: Sendable {
 enum ControlRunnerError: Error {
   case missingAuthorizedCallerE164
   case invalidAuthorizedCallerE164
+  case invalidAuthorizedCallerContactName
 }
 
 struct ControlRunner: Sendable {
   static let authorizedCallerEnvironmentKey = "FACETIME_BRIDGE_AUTHORIZED_CALLER_E164"
+  static let authorizedContactNameEnvironmentKey = "FACETIME_BRIDGE_AUTHORIZED_CALLER_CONTACT_NAME"
 
   func run(_ command: ControlCommand) throws -> ControlEvidence {
     let target = try loadTarget()
@@ -53,9 +55,12 @@ struct ControlRunner: Sendable {
     guard let handle = environment[Self.authorizedCallerEnvironmentKey] else {
       throw ControlRunnerError.missingAuthorizedCallerE164
     }
-    guard let target = try? TargetIdentity(handle: handle) else {
+    do {
+      return try TargetIdentity(handle: handle, contactName: environment[Self.authorizedContactNameEnvironmentKey])
+    } catch ArgumentError.invalidContactName {
+      throw ControlRunnerError.invalidAuthorizedCallerContactName
+    } catch {
       throw ControlRunnerError.invalidAuthorizedCallerE164
     }
-    return target
   }
 }

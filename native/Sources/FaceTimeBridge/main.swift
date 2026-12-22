@@ -56,6 +56,12 @@ private func runDirectControl(_ command: ControlCommand) -> Never {
       code: "AUTHORIZED_CALLER_INVALID",
       message: "\(ControlRunner.authorizedCallerEnvironmentKey) must be one exact E.164 phone number"
     ))
+  } catch ControlRunnerError.invalidAuthorizedCallerContactName {
+    emitControlResult(failedControlResult(
+      command: command,
+      code: "AUTHORIZED_CONTACT_NAME_INVALID",
+      message: "\(ControlRunner.authorizedContactNameEnvironmentKey) must be one contact name of letters and single spaces"
+    ))
   } catch {
     emitControlResult(failedControlResult(
       command: command,
@@ -110,6 +116,9 @@ do {
   exit(1)
 } catch ControlRunnerError.invalidAuthorizedCallerE164 {
   fputs("FACETIME_BRIDGE_AUTHORIZED_CALLER_E164 must be one exact E.164 phone number\n", stderr)
+  exit(1)
+} catch ControlRunnerError.invalidAuthorizedCallerContactName {
+  fputs("FACETIME_BRIDGE_AUTHORIZED_CALLER_CONTACT_NAME must be one contact name of letters and single spaces\n", stderr)
   exit(1)
 } catch {
   fputs("native caller authority loading failed\n", stderr)

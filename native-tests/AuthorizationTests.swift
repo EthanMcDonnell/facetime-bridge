@@ -138,6 +138,63 @@ struct AuthorizationTests {
         let timedEnded = node(title: "FaceTime Audio", description: target.handle, help: "Call Ended 0:12")
         require(state(of: surface([timedEnded]), target: target).state == .ended, "a timed ended summary must not classify connected")
 
+        let named = try TargetIdentity(handle: "+15550101001", contactName: "Avery Quinn")
+        require(identifiesTarget("Avery Quinn", target: named), "the exact configured contact name must authorize")
+        require(identifiesTarget("\u{202A}Avery Quinn\u{202C}, FaceTime Audio", target: named), "a bidi-isolated contact name banner must authorize")
+        require(identifiesTarget("\u{2068}Avery Quinn\u{2069}, Click to Call", target: named), "a contact name call prompt must authorize")
+        require(identifiesTarget(named.handle, target: named), "a named target must still authorize its E.164 identity")
+        require(!identifiesTarget("Avery Quinn, FaceTime Audio", target: target), "a contact name must not authorize when none is configured")
+        require(!identifiesTarget("avery quinn, FaceTime Audio", target: named), "a contact name must match case exactly")
+        require(!identifiesTarget("Avery Quinnn, FaceTime Audio", target: named), "a longer name must not authorize")
+        require(!identifiesTarget("Avery Quinn Smith, FaceTime Audio", target: named), "a name extending the configured name must not authorize")
+        require(!identifiesTarget("Maybe: Avery Quinn, FaceTime Audio", target: named), "a suggested name must not authorize")
+        require(!identifiesTarget("Call from Avery Quinn", target: named), "a name inside other text must not authorize")
+
+        for invalidName in ["", " Avery", "Avery ", "Avery  Quinn", "Avery1", "Avery, Quinn", "avery@example.invalid", "+15550101001", String(repeating: "A", count: 65)] {
+            do {
+                _ = try TargetIdentity(handle: "+15550101001", contactName: invalidName)
+                require(false, "invalid contact name \(invalidName.debugDescription) must be rejected")
+            } catch ArgumentError.invalidContactName {
+            }
+        }
+
+        let namedBannerCard = node(
+            description: "\u{2068}Avery Quinn\u{2069}, FaceTime Audio",
+            actions: [kAXPressAction as String],
+            parentIndex: 0
+        )
+        let namedAnswer = node(role: kAXButtonRole as String, description: "Answer", actions: [kAXPressAction as String], parentIndex: 0)
+        let strayAnswer = node(role: kAXButtonRole as String, description: "Answer", actions: [kAXPressAction as String], parentIndex: 1)
+        require(
+            authorizedIncomingNodes(on: surface([namedBannerCard, namedAnswer]), target: named).count == 1,
+            "a contact name banner must authorize its own Answer action"
+        )
+        require(
+            authorizedIncomingNodes(on: surface([namedBannerCard, namedAnswer]), target: target).isEmpty,
+            "a contact name banner must not authorize without a configured name"
+        )
+        require(
+            authorizedIncomingNodes(on: surface([namedBannerCard, strayAnswer]), target: named).isEmpty,
+            "a contact name banner must not authorize another card's Answer action"
+        )
+
+        let namedPrompt = node(description: "\u{2068}Avery Quinn\u{2069}, Click to Call", parentIndex: 0)
+        let namedPromptCall = node(
+            role: kAXButtonRole as String,
+            title: "Call",
+            description: "Click to Call",
+            actions: [kAXPressAction as String],
+            parentIndex: 0
+        )
+        require(
+            outgoingCandidates(in: AXSnapshot(surfaces: [surface([namedPrompt, namedPromptCall])]), target: named).count == 1,
+            "a contact name call prompt must authorize its own Call action"
+        )
+        require(
+            outgoingCandidates(in: AXSnapshot(surfaces: [surface([namedPrompt, namedPromptCall])]), target: target).isEmpty,
+            "a contact name call prompt must not authorize without a configured name"
+        )
+
         require(identityDigitFixturePasses(), "identity digit fixtures must pass")
         require(faceTimeIncomingFixturePasses(), "incoming banner containment fixtures must pass")
         require(authorityLifecyclePasses(), "call authority lifecycle fixtures must pass")

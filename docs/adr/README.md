@@ -21,3 +21,4 @@ These records define the repository's engineering rules. They contain no source-
 | [0015](0015-semantic-control-lifecycle.md) | Mutating controls are semantic lifecycle contracts |
 | [0016](0016-setup-does-not-install-system-packages.md) | Setup does not install system packages |
 | [0017](0017-opt-in-local-call-recording.md) | Call recording is explicit, local, and non-fatal |
+| [0018](0018-optional-contact-name-identity.md) | A configured contact name is an optional caller identity |

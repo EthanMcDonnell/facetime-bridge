@@ -65,8 +65,19 @@ private func containsE164Token(_ text: String, _ e164: String) -> Bool {
     return false
 }
 
+private let bidiControls: Set<Character> = [
+    "\u{200E}", "\u{200F}", "\u{202A}", "\u{202B}", "\u{202C}", "\u{202D}", "\u{202E}",
+    "\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}",
+]
+
+private func leadsWithContactName(_ text: String, _ name: String) -> Bool {
+    let visible = normalizedSemanticText(String(text.filter { !bidiControls.contains($0) }))
+    return visible == name || visible.hasPrefix(name + ",")
+}
+
 func identifiesTarget(_ text: String, target: TargetIdentity?) -> Bool {
     guard let target else { return false }
+    if let name = target.contactName, leadsWithContactName(text, name) { return true }
     if containsE164Token(text, target.handle) { return true }
     guard let digits = strippedCallDigits(text), !digits.isEmpty else { return false }
     return digits == target.digits

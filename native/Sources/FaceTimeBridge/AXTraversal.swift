@@ -28,7 +28,9 @@ private let maximumDepth = 12
 // Menus are never call UI; pruning them keeps banner rows inside the node budget
 // (found live: Answer at BFS index 194 behind ~150 menu nodes).
 private let prunedRoles: Set<String> = [kAXMenuBarRole as String, kAXMenuRole as String, kAXMenuBarItemRole as String]
-private let messagingTimeout: Float = 0.35
+private let messagingTimeout: Float = 1.0
+private let maximumCallSubtreeNodes = 800
+private let maximumOverflowPeeks = 2_000
 
 private func copyAttribute(_ element: AXUIElement, _ attribute: CFString) -> AnyObject? {
     var value: CFTypeRef?
@@ -135,23 +137,60 @@ private func discoverApplications() -> [CallSurfaceProcess] {
     }
 }
 
+private func opensCallSubtree(_ node: AXNode) -> Bool {
+    node.identifier == "FACETIME_NOTIFICATION" || node.texts.contains { semanticContains($0, "FaceTime") }
+}
+
+func breadthFirstNodes<Element>(
+    root: Element,
+    children: (Element) -> [Element],
+    read: (Element, Int?) -> AXNode
+) -> [AXNode] {
+    var queue: [(element: Element, depth: Int, parentIndex: Int?, inCall: Bool, peeked: AXNode?)] = [(root, 0, nil, false, nil)]
+    var generalQueued = 1
+    var callQueued = 0
+    var overflowPeeks = 0
+    var cursor = 0
+    var nodes: [AXNode] = []
+    while cursor < queue.count {
+        let entry = queue[cursor]
+        cursor += 1
+        let nodeIndex = nodes.count
+        let node = entry.peeked.map {
+            AXNode(element: $0.element, role: $0.role, identifier: $0.identifier, title: $0.title,
+                   description: $0.description, value: $0.value, help: $0.help,
+                   enabled: $0.enabled, actions: $0.actions, parentIndex: entry.parentIndex)
+        } ?? read(entry.element, entry.parentIndex)
+        nodes.append(node)
+        if entry.depth >= maximumDepth || prunedRoles.contains(node.role) { continue }
+        let inCall = entry.inCall || opensCallSubtree(node)
+        for child in children(entry.element) {
+            if inCall {
+                guard callQueued < maximumCallSubtreeNodes else { break }
+                callQueued += 1
+                queue.append((child, entry.depth + 1, nodeIndex, true, nil))
+            } else if generalQueued < maximumNodesPerProcess {
+                generalQueued += 1
+                queue.append((child, entry.depth + 1, nodeIndex, false, nil))
+            } else {
+                guard overflowPeeks < maximumOverflowPeeks, callQueued < maximumCallSubtreeNodes else { break }
+                overflowPeeks += 1
+                let peeked = read(child, nodeIndex)
+                guard opensCallSubtree(peeked) else { continue }
+                callQueued += 1
+                queue.append((child, entry.depth + 1, nodeIndex, true, peeked))
+            }
+        }
+    }
+    return nodes
+}
+
 func scanAccessibility() -> AXSnapshot {
     let surfaces = discoverApplications().map { application -> AXSurface in
         let root = AXUIElementCreateApplication(application.pid)
         AXUIElementSetMessagingTimeout(root, messagingTimeout)
-        var queue: [(AXUIElement, Int, Int?)] = [(root, 0, nil)]
-        var cursor = 0
-        var nodes: [AXNode] = []
-        while cursor < queue.count && nodes.count < maximumNodesPerProcess {
-            let (element, depth, parentIndex) = queue[cursor]
-            cursor += 1
-            let nodeIndex = nodes.count
-            let node = readNode(element, parentIndex: parentIndex)
-            nodes.append(node)
-            if depth >= maximumDepth || prunedRoles.contains(node.role) { continue }
-            for child in children(element) where queue.count < maximumNodesPerProcess {
-                queue.append((child, depth + 1, nodeIndex))
-            }
+        let nodes = breadthFirstNodes(root: root, children: children) { element, parentIndex in
+            readNode(element, parentIndex: parentIndex)
         }
         return AXSurface(
             pid: application.pid,

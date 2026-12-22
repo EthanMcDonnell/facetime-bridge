@@ -224,6 +224,59 @@ struct AuthorizationTests {
         require(redactIdentity("+1 (555) 010-1002, FaceTime Audio", target: named) == "+1 (555) 010-1002, FaceTime Audio", "a different number must be left intact")
         require(redactIdentity("+15550101001 and 15550101001", target: target) == "<authorized-e164> and <authorized-e164>", "compact authorized numbers must be redacted")
 
+        var treeChildren: [Int: [Int]] = [0: Array(1...500) + [9000]]
+        var treeNodes: [Int: AXNode] = [0: node(role: "AXApplication", title: "NotificationCenter")]
+        for widget in 1...500 {
+            treeChildren[widget] = [widget + 1000]
+            treeNodes[widget] = node(role: "AXGroup", title: "Widget")
+            treeNodes[widget + 1000] = node(role: "AXStaticText", value: "Sunny")
+        }
+        treeChildren[9000] = [9001]
+        treeNodes[9000] = node(role: "AXGroup", identifier: "FACETIME_NOTIFICATION")
+        treeChildren[9001] = [9002, 9003, 9004]
+        treeNodes[9001] = node(role: "AXGroup")
+        treeNodes[9002] = node(description: "\u{2068}Avery Quinn\u{2069}, FaceTime Audio")
+        treeNodes[9003] = node(role: kAXButtonRole as String, description: "Accept", actions: [kAXPressAction as String])
+        treeNodes[9004] = node(role: kAXButtonRole as String, description: "Decline", actions: [kAXPressAction as String])
+        let crowded = breadthFirstNodes(root: 0, children: { treeChildren[$0] ?? [] }) { element, parentIndex in
+            let template = treeNodes[element]!
+            return AXNode(element: template.element, role: template.role, identifier: template.identifier, title: template.title,
+                          description: template.description, value: template.value, help: template.help,
+                          enabled: template.enabled, actions: template.actions, parentIndex: parentIndex)
+        }
+        require(crowded.contains { $0.description == "Accept" }, "a call card behind a crowded widget tree must still be scanned")
+        require(crowded.contains { $0.description.contains("Avery Quinn") }, "the call card identity behind a crowded widget tree must be scanned")
+        require(crowded.count <= 1_201, "a crowded tree must stay inside the general and call budgets")
+        let crowdedSurface = AXSurface(pid: 1, process: "NotificationCenter", bundleID: "com.apple.notificationcenterui", nodes: crowded)
+        require(
+            authorizedIncomingNodes(on: crowdedSurface, target: named).map(\.description) == ["Accept"],
+            "an Accept button on the authorized ring card must be the answer action"
+        )
+        require(authorizedIncomingNodes(on: crowdedSurface, target: target).isEmpty, "the crowded ring card must not authorize without its identity")
+        require(state(of: crowdedSurface, target: named).state == .ringing, "the crowded ring card must classify ringing")
+
+        var floodChildren: [Int: [Int]] = [0: [1]]
+        var floodNodes: [Int: AXNode] = [0: node(role: "AXApplication"), 1: node(role: "AXGroup", identifier: "FACETIME_NOTIFICATION")]
+        floodChildren[1] = Array(2...3000)
+        for element in 2...3000 { floodNodes[element] = node(role: "AXStaticText", value: "noise") }
+        let flooded = breadthFirstNodes(root: 0, children: { floodChildren[$0] ?? [] }) { element, parentIndex in
+            let template = floodNodes[element]!
+            return AXNode(element: template.element, role: template.role, identifier: template.identifier, title: template.title,
+                          description: template.description, value: template.value, help: template.help,
+                          enabled: template.enabled, actions: template.actions, parentIndex: parentIndex)
+        }
+        require(flooded.count <= 1_201, "a call subtree must not scan without bound")
+
+        let menuChildren: [Int: [Int]] = [0: [1], 1: [2]]
+        let menuNodes: [Int: AXNode] = [0: node(role: "AXApplication"), 1: node(role: kAXMenuBarRole as String), 2: node(role: "AXMenuItem")]
+        let pruned = breadthFirstNodes(root: 0, children: { menuChildren[$0] ?? [] }) { element, parentIndex in
+            let template = menuNodes[element]!
+            return AXNode(element: template.element, role: template.role, identifier: template.identifier, title: template.title,
+                          description: template.description, value: template.value, help: template.help,
+                          enabled: template.enabled, actions: template.actions, parentIndex: parentIndex)
+        }
+        require(pruned.count == 2, "menu bars must still be pruned")
+
         require(identityDigitFixturePasses(), "identity digit fixtures must pass")
         require(faceTimeIncomingFixturePasses(), "incoming banner containment fixtures must pass")
         require(authorityLifecyclePasses(), "call authority lifecycle fixtures must pass")

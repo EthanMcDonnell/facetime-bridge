@@ -20,6 +20,32 @@ It does not sign in to iCloud, bypass macOS permissions, or send credentials or 
 
 This fork of [kingbootoshi/facetime-bridge](https://github.com/kingbootoshi/facetime-bridge) (based on upstream `9022547`) makes auto-answer work on **macOS 26 (Tahoe)**, including from a **background fast-user-switch session**, where the agent runs in its own macOS user while someone else uses the Mac. It was verified on macOS 26.2 on an Intel Mac.
 
+**Use this fork if** you're on macOS 26 and calls ring but never get answered, or the agent runs in its own macOS user in the background. Otherwise, the original is all you need.
+
+### Quick start: answer calls automatically
+
+1. Follow [Install](#install) and [Manual macOS setup](#manual-macos-setup).
+2. In the answering user's account, turn on **System Settings → Accessibility → Keyboard → Full Keyboard Access**. Without it, macOS 26 hides who's calling and the Answer button.
+3. Save this as a shell script, with your own number, and run it as a LaunchAgent in that account:
+
+```bash
+#!/bin/bash
+export FACETIME_BRIDGE_AUTHORIZED_CALLER_E164='+15550101001'
+helper="$HOME/.local/bin/facetime-bridge-ax"
+
+while true; do
+  "$helper" wait-ring || { sleep 5; continue; }
+  pkill -U "$(id -u)" -x avconferenced
+  sleep 1
+  "$helper" answer && "$helper" wait-end
+  pkill -U "$(id -u)" -x Phone
+done
+```
+
+`wait-ring` returns when the authorized caller rings, and `wait-end` returns when the call is over. The first `pkill` restarts FaceTime's audio, which otherwise goes silent in a background session. The second closes the Phone app, which stays open after a call.
+
+If calls still aren't answered, check the [macOS 26 notes](#macos-26-notes) below.
+
 ### Changes
 
 | Change | Why |
@@ -63,7 +89,7 @@ A dedicated iCloud account for the Mac that hosts the automation is recommended.
 ## Install
 
 ```bash
-git clone https://github.com/kingbootoshi/facetime-bridge.git
+git clone https://github.com/EthanMcDonnell/facetime-bridge.git
 cd facetime-bridge
 # Apple silicon. Use /usr/local/bin/brew on Intel.
 /opt/homebrew/bin/brew install --cask blackhole-2ch blackhole-16ch
@@ -107,13 +133,13 @@ The doctor fails until every required fact is available. It verifies both BlackH
 
 ## Caller authority
 
-The only caller authority is this process environment variable:
+The caller's phone number comes from this process environment variable:
 
 ```text
 FACETIME_BRIDGE_AUTHORIZED_CALLER_E164
 ```
 
-It must contain one exact E.164 phone number: `+`, a nonzero country-code digit, and 7–14 more digits. Email addresses, contact names, whitespace, national-number suffixes, and every other form fail closed.
+It must contain one exact E.164 phone number: `+`, a nonzero country-code digit, and 7–14 more digits. Email addresses, contact names, whitespace, national-number suffixes, and every other form fail closed. If macOS shows the caller as a saved contact, you also need the [contact name](#optional-contact-name).
 
 Inject the variable into every setup, doctor, and installed native executable process. For a direct one-shot invocation:
 
@@ -156,7 +182,7 @@ bun run src/cli.ts <command>
 
 Control commands emit one strict JSON object. A failed authorization or an ambiguous Accessibility surface returns a non-zero exit status.
 
-The Bun CLI delegates each control command to `~/.local/bin/facetime-bridge-ax`. That installed Swift package executable implements the same direct commands; with no arguments it starts the local gRPC daemon.
+The Bun CLI delegates each control command to `~/.local/bin/facetime-bridge-ax`. That installed Swift package executable implements the same direct commands, plus `wait-ring` and `wait-end`, which only it has. With no arguments it starts the local gRPC daemon.
 
 ### Security behavior
 

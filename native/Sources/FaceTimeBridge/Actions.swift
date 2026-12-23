@@ -3,6 +3,8 @@ import ApplicationServices
 import Foundation
 
 private let pollInterval: TimeInterval = 0.25
+private let ringPollInterval: TimeInterval = 0.3
+private let callEndPollInterval: TimeInterval = 1.5
 private let discoveryDeadline: TimeInterval = 25
 private let confirmationDeadline: TimeInterval = 12
 
@@ -159,6 +161,44 @@ private func hasUnverifiedIncomingCall(_ snapshot: AXSnapshot) -> Bool {
 func probeFaceTime(target: TargetIdentity?) -> ControlResult {
     let evidence = withAuthority(state(of: scanAccessibility(), target: target))
     return result(command: .probe, ok: true, evidence: evidence, message: "FaceTime state inspected")
+}
+
+func isAuthorizedRing(_ evidence: StateEvidence) -> Bool {
+    evidence.state == .ringing && evidence.authorized
+}
+
+func isCallOver(_ evidence: StateEvidence) -> Bool {
+    evidence.state != .connected
+}
+
+func pollState(
+    until done: (StateEvidence) -> Bool,
+    read: () -> StateEvidence,
+    pause: () -> Void
+) -> StateEvidence {
+    while true {
+        let evidence = autoreleasepool { read() }
+        if done(evidence) { return evidence }
+        pause()
+    }
+}
+
+func waitForRing(target: TargetIdentity) -> ControlResult {
+    let evidence = pollState(
+        until: isAuthorizedRing,
+        read: { withAuthority(state(of: scanAccessibility(), target: target)) },
+        pause: { Thread.sleep(forTimeInterval: ringPollInterval) }
+    )
+    return result(command: .waitRing, ok: true, evidence: evidence, message: "authorized call is ringing")
+}
+
+func waitForCallEnd(target: TargetIdentity) -> ControlResult {
+    let evidence = pollState(
+        until: isCallOver,
+        read: { withAuthority(state(of: scanAccessibility(), target: target)) },
+        pause: { Thread.sleep(forTimeInterval: callEndPollInterval) }
+    )
+    return result(command: .waitEnd, ok: true, evidence: evidence, message: "no call is connected")
 }
 
 func callTarget(_ target: TargetIdentity) -> ControlResult {

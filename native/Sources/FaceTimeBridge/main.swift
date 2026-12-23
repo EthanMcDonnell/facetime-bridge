@@ -119,7 +119,7 @@ if arguments.count == 1, let command = ControlCommand(rawValue: arguments[0]) {
   runDirectControl(command)
 }
 if !arguments.isEmpty {
-  fputs("Usage: facetime-bridge [probe|call|answer|hangup|--self-check|--ax-snapshot|--ax-dump|--ax-dump-wake]\n", stderr)
+  fputs("Usage: facetime-bridge [probe|call|answer|hangup|wait-ring|wait-end|--self-check|--ax-snapshot|--ax-dump|--ax-dump-wake]\n", stderr)
   exit(2)
 }
 

@@ -30,6 +30,7 @@ This fork of [kingbootoshi/facetime-bridge](https://github.com/kingbootoshi/face
 | Separate call-subtree budget in the Accessibility scan, plus an "Accept" label | Keeps ring cards reachable behind large Notification Center trees (widgets). macOS 26.6 labels the answer button "Accept". |
 | Formatted-number redaction | Snapshots redacted only the compact E.164, so a banner showing "+1 555 010 1001" leaked the number into snapshots and flight dumps. |
 | [`contrib/lock-to-login`](contrib/lock-to-login/README.md) | Answering from a background session fails while the front user's screen is locked, because the ring card is hidden from Accessibility. This switches the Mac to the login window on lock, where the card is exposed, and can reload the agent's voice job after each session switch. |
+| `wait-ring` and `wait-end` | Block until the authorized call rings, or until no call is connected, then print the usual control JSON. Polling by launching `probe` makes macOS re-check the Accessibility grant on every launch; one waiting process avoids that and uses much less CPU. |
 | `--ax-dump` and `--ax-dump-wake` | Unfiltered per-process Accessibility dumps for diagnosing new macOS layouts. `--ax-dump-wake` first tries `AXEnhancedUserInterface` and `AXManualAccessibility`. |
 
 Native tests cover each change. Compile them with `swiftc` as in `tests/native-authorization.test.ts`.
@@ -266,7 +267,7 @@ xcrun swift build \
   --product facetime-bridge
 ```
 
-The release executable is `native/.build/release/facetime-bridge`. Run it with `probe`, `call`, `answer`, or `hangup` for the strict control JSON contract, or with no arguments for daemon mode.
+The release executable is `native/.build/release/facetime-bridge`. Run it with `probe`, `call`, `answer`, `hangup`, `wait-ring`, or `wait-end` for the strict control JSON contract, or with no arguments for daemon mode.
 
 ## License
 

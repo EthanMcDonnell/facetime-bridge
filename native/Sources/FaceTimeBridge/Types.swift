@@ -7,6 +7,8 @@ enum ControlCommand: String, Codable {
     case call
     case answer
     case hangup
+    case waitRing = "wait-ring"
+    case waitEnd = "wait-end"
 }
 
 enum CallState: String, Codable {

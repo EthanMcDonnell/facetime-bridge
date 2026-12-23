@@ -86,6 +86,34 @@ struct CallSurfaceProcess {
     let bundleID: String
 }
 
+struct BundleIdentifierCache {
+    private struct Key: Hashable {
+        let pid: pid_t
+        let executablePath: String
+    }
+
+    private var known: [Key: String] = [:]
+
+    mutating func identifiers(
+        for records: [ProcessRecord],
+        resolve: (ProcessRecord) -> String
+    ) -> [pid_t: String] {
+        var current: [Key: String] = [:]
+        var identifiers: [pid_t: String] = [:]
+        for record in records {
+            let key = Key(pid: record.pid, executablePath: record.executablePath)
+            let identifier = known[key] ?? resolve(record)
+            identifiers[record.pid] = identifier
+            let name = (record.executablePath as NSString).lastPathComponent
+            if !identifier.isEmpty || !knownProcessNames.contains(name) { current[key] = identifier }
+        }
+        known = current
+        return identifiers
+    }
+}
+
+nonisolated(unsafe) private var bundleIdentifierCache = BundleIdentifierCache()
+
 func callSurfaceProcesses(
     _ records: [ProcessRecord],
     currentUID: uid_t,
@@ -131,10 +159,12 @@ private func enclosingBundleIdentifier(_ executablePath: String) -> String {
 
 private func discoverApplications() -> [CallSurfaceProcess] {
     let uid = getuid()
-    return callSurfaceProcesses(userProcessRecords(uid: uid), currentUID: uid) { record in
+    let records = userProcessRecords(uid: uid)
+    let identifiers = bundleIdentifierCache.identifiers(for: records) { record in
         NSRunningApplication(processIdentifier: record.pid)?.bundleIdentifier
             ?? enclosingBundleIdentifier(record.executablePath)
     }
+    return callSurfaceProcesses(records, currentUID: uid) { identifiers[$0.pid] ?? "" }
 }
 
 private func opensCallSubtree(_ node: AXNode) -> Bool {

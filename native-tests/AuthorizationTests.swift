@@ -297,6 +297,46 @@ struct AuthorizationTests {
         require(faceTimeIncomingFixturePasses(), "incoming banner containment fixtures must pass")
         require(authorityLifecyclePasses(), "call authority lifecycle fixtures must pass")
 
+        var cache = BundleIdentifierCache()
+        var resolved: [pid_t] = []
+        func lookUp(_ records: [ProcessRecord], as identifier: String) -> [pid_t: String] {
+            cache.identifiers(for: records) { resolved.append($0.pid); return identifier }
+        }
+        let editor = ProcessRecord(pid: 40, uid: 501, executablePath: "/Applications/Editor.app/Contents/MacOS/Editor")
+        let tool = ProcessRecord(pid: 41, uid: 501, executablePath: "/usr/bin/tool")
+        let center = ProcessRecord(pid: 42, uid: 501, executablePath: "/System/NotificationCenter")
+        _ = lookUp([editor], as: "example.editor")
+        _ = lookUp([tool, editor], as: "")
+        require(lookUp([tool, editor], as: "wrong")[40] == "example.editor", "a running process must keep its resolved identity")
+        require(resolved == [40, 41], "a running process must be resolved only once")
+        _ = lookUp([center], as: "")
+        require(
+            lookUp([center], as: "com.apple.notificationcenterui")[42] == "com.apple.notificationcenterui",
+            "a call surface seen before it has an identity must be resolved again"
+        )
+        let replaced = ProcessRecord(pid: 42, uid: 501, executablePath: "/Applications/Other.app/Contents/MacOS/Other")
+        require(lookUp([replaced], as: "example.other")[42] == "example.other", "a reused pid must not keep the old identity")
+
+        func evidence(_ state: CallState, authorized: Bool = false) -> StateEvidence {
+            StateEvidence(state: state, duration: nil, surface: nil, authorized: authorized)
+        }
+        func reads(_ sequence: [StateEvidence], until done: (StateEvidence) -> Bool) -> (reads: Int, pauses: Int) {
+            var reads = 0
+            var pauses = 0
+            _ = pollState(until: done, read: { reads += 1; return sequence[reads - 1] }, pause: { pauses += 1 })
+            return (reads, pauses)
+        }
+        let ring = reads(
+            [evidence(.idle), evidence(.unknown), evidence(.ringing), evidence(.connected, authorized: true), evidence(.ringing, authorized: true)],
+            until: isAuthorizedRing
+        )
+        require(ring.reads == 5, "waiting for a ring must return only for an authorized ring")
+        require(ring.pauses == 4, "waiting for a ring must pause after every scan that finds none")
+        let end = reads([evidence(.connected), evidence(.connected, authorized: true), evidence(.idle)], until: isCallOver)
+        require(end.reads == 3, "waiting for the end must hold while any call is connected")
+        require(ControlCommand(rawValue: "wait-ring") == .waitRing, "wait-ring must be a helper command")
+        require(ControlCommand(rawValue: "wait-end") == .waitEnd, "wait-end must be a helper command")
+
         let hangup = hangupTarget(target)
         require(!hangup.ok && hangup.errorCode == "NO_AUTHORIZED_CALL", "hangup without live call authority must refuse")
 

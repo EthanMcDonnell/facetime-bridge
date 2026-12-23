@@ -38,6 +38,8 @@ struct ControlRunner: Sendable {
     case .call: result = callTarget(target)
     case .answer: result = answerTarget(target)
     case .hangup: result = hangupTarget(target)
+    case .waitRing: result = waitForRing(target: target)
+    case .waitEnd: result = waitForCallEnd(target: target)
     }
     return ControlEvidence(
       ok: result.ok,
